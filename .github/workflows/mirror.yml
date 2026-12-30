@@ -11,13 +11,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Fetch CelesTrak groups + satcat
+        shell: bash
         run: |
           mkdir -p data
           UA="Mozilla/5.0 (GodsEyeView mirror)"
           GROUPS=(stations visual active gps-ops glo-ops galileo beidou sbas science geo intelsat ses iridium-NEXT starlink oneweb orbcomm globalstar amateur gnss resource sarsat tdrss argos planet spire weather noaa goes cubesat sar last-30-days)
           ok=0; fail=0
+          echo "DBG count=${#GROUPS[@]} all=[${GROUPS[*]}]"
           for g in "${GROUPS[@]}"; do
             url="https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle"
+            echo "DBG g=[$g] url=[$url]"
             code=$(curl -s -o "data/${g}.tle" -w '%{http_code}' --max-time 60 -A "$UA" "$url" || echo "000")
             if [ "$code" = "200" ] && grep -q '^1 ' "data/${g}.tle"; then
               echo "OK   $g  http=$code  $(wc -l < data/${g}.tle) lineas"; ok=$((ok+1))
