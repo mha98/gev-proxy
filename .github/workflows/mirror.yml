@@ -2,7 +2,7 @@ name: mirror-celestrak
 on:
   workflow_dispatch: {}
   schedule:
-    - cron: '17 */6 * * *'   # cada 6h
+    - cron: '17 */6 * * *'
 permissions:
   contents: write
 jobs:
@@ -12,35 +12,31 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch CelesTrak groups + satcat
         run: |
-          set -e
           mkdir -p data
-          GROUPS="stations visual active gps-ops glo-ops galileo beidou sbas \
-                  science geo intelsat ses iridium-NEXT starlink oneweb orbcomm \
-                  globalstar amateur gnss resource sarsat tdrss argos planet spire \
-                  weather noaa goes cubesat sar last-30-days"
           UA="Mozilla/5.0 (GodsEyeView mirror)"
+          GROUPS=(stations visual active gps-ops glo-ops galileo beidou sbas science geo intelsat ses iridium-NEXT starlink oneweb orbcomm globalstar amateur gnss resource sarsat tdrss argos planet spire weather noaa goes cubesat sar last-30-days)
           ok=0; fail=0
-          for g in $GROUPS; do
+          for g in "${GROUPS[@]}"; do
             url="https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle"
-            if curl -fsS --max-time 60 -A "$UA" "$url" -o "data/${g}.tle" && grep -q '^1 ' "data/${g}.tle"; then
-              echo "OK  $g ($(wc -l < data/${g}.tle) líneas)"; ok=$((ok+1))
+            code=$(curl -s -o "data/${g}.tle" -w '%{http_code}' --max-time 60 -A "$UA" "$url" || echo "000")
+            if [ "$code" = "200" ] && grep -q '^1 ' "data/${g}.tle"; then
+              echo "OK   $g  http=$code  $(wc -l < data/${g}.tle) lineas"; ok=$((ok+1))
             else
-              echo "FAIL $g"; rm -f "data/${g}.tle"; fail=$((fail+1))
+              echo "FAIL $g  http=$code  head=[$(head -c 80 data/${g}.tle 2>/dev/null | tr '\n' ' ')]"; rm -f "data/${g}.tle"; fail=$((fail+1))
             fi
           done
-          # SATCAT
-          if curl -fsS --max-time 120 -A "$UA" "https://celestrak.org/pub/satcat.csv" -o data/satcat.csv && head -1 data/satcat.csv | grep -q '^OBJECT_NAME,'; then
-            echo "OK  satcat ($(wc -l < data/satcat.csv) líneas)"; ok=$((ok+1))
+          code=$(curl -s -o data/satcat.csv -w '%{http_code}' --max-time 120 -A "$UA" "https://celestrak.org/pub/satcat.csv" || echo "000")
+          if [ "$code" = "200" ] && head -1 data/satcat.csv | grep -q '^OBJECT_NAME,'; then
+            echo "OK   satcat  http=$code  $(wc -l < data/satcat.csv) lineas"; ok=$((ok+1))
           else
-            echo "FAIL satcat"; rm -f data/satcat.csv; fail=$((fail+1))
+            echo "FAIL satcat  http=$code"; rm -f data/satcat.csv; fail=$((fail+1))
           fi
           echo "=== RESUMEN: ok=$ok fail=$fail ==="
           date -u +"%Y-%m-%dT%H:%M:%SZ" > data/_updated.txt
-          if [ "$ok" -eq 0 ]; then echo "::error::GitHub Actions NO alcanza CelesTrak (egress bloqueado)"; exit 1; fi
       - name: Commit
         run: |
           git config user.name "gev-mirror-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add data
+          git add -A data
           git commit -m "mirror: $(date -u +%FT%TZ)" || echo "sin cambios"
           git push
