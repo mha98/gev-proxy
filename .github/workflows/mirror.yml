@@ -10,32 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch CelesTrak groups + satcat
-        shell: bash
-        run: |
-          mkdir -p data
-          UA="Mozilla/5.0 (GodsEyeView mirror)"
-          GROUPS=(stations visual active gps-ops glo-ops galileo beidou sbas science geo intelsat ses iridium-NEXT starlink oneweb orbcomm globalstar amateur gnss resource sarsat tdrss argos planet spire weather noaa goes cubesat sar last-30-days)
-          ok=0; fail=0
-          echo "DBG count=${#GROUPS[@]} all=[${GROUPS[*]}]"
-          for g in "${GROUPS[@]}"; do
-            url="https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle"
-            echo "DBG g=[$g] url=[$url]"
-            code=$(curl -s -o "data/${g}.tle" -w '%{http_code}' --max-time 60 -A "$UA" "$url" || echo "000")
-            if [ "$code" = "200" ] && grep -q '^1 ' "data/${g}.tle"; then
-              echo "OK   $g  http=$code  $(wc -l < data/${g}.tle) lineas"; ok=$((ok+1))
-            else
-              echo "FAIL $g  http=$code  head=[$(head -c 80 data/${g}.tle 2>/dev/null | tr '\n' ' ')]"; rm -f "data/${g}.tle"; fail=$((fail+1))
-            fi
-          done
-          code=$(curl -s -o data/satcat.csv -w '%{http_code}' --max-time 120 -A "$UA" "https://celestrak.org/pub/satcat.csv" || echo "000")
-          if [ "$code" = "200" ] && head -1 data/satcat.csv | grep -q '^OBJECT_NAME,'; then
-            echo "OK   satcat  http=$code  $(wc -l < data/satcat.csv) lineas"; ok=$((ok+1))
-          else
-            echo "FAIL satcat  http=$code"; rm -f data/satcat.csv; fail=$((fail+1))
-          fi
-          echo "=== RESUMEN: ok=$ok fail=$fail ==="
-          date -u +"%Y-%m-%dT%H:%M:%SZ" > data/_updated.txt
+      - name: Fetch CelesTrak (python)
+        run: python3 .github/scripts/mirror.py
       - name: Commit
         run: |
           git config user.name "gev-mirror-bot"
