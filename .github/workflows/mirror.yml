@@ -1,0 +1,46 @@
+name: mirror-celestrak
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '17 */6 * * *'   # cada 6h
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch CelesTrak groups + satcat
+        run: |
+          set -e
+          mkdir -p data
+          GROUPS="stations visual active gps-ops glo-ops galileo beidou sbas \
+                  science geo intelsat ses iridium-NEXT starlink oneweb orbcomm \
+                  globalstar amateur gnss resource sarsat tdrss argos planet spire \
+                  weather noaa goes cubesat sar last-30-days"
+          UA="Mozilla/5.0 (GodsEyeView mirror)"
+          ok=0; fail=0
+          for g in $GROUPS; do
+            url="https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle"
+            if curl -fsS --max-time 60 -A "$UA" "$url" -o "data/${g}.tle" && grep -q '^1 ' "data/${g}.tle"; then
+              echo "OK  $g ($(wc -l < data/${g}.tle) líneas)"; ok=$((ok+1))
+            else
+              echo "FAIL $g"; rm -f "data/${g}.tle"; fail=$((fail+1))
+            fi
+          done
+          # SATCAT
+          if curl -fsS --max-time 120 -A "$UA" "https://celestrak.org/pub/satcat.csv" -o data/satcat.csv && head -1 data/satcat.csv | grep -q '^OBJECT_NAME,'; then
+            echo "OK  satcat ($(wc -l < data/satcat.csv) líneas)"; ok=$((ok+1))
+          else
+            echo "FAIL satcat"; rm -f data/satcat.csv; fail=$((fail+1))
+          fi
+          echo "=== RESUMEN: ok=$ok fail=$fail ==="
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > data/_updated.txt
+          if [ "$ok" -eq 0 ]; then echo "::error::GitHub Actions NO alcanza CelesTrak (egress bloqueado)"; exit 1; fi
+      - name: Commit
+        run: |
+          git config user.name "gev-mirror-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data
+          git commit -m "mirror: $(date -u +%FT%TZ)" || echo "sin cambios"
+          git push
